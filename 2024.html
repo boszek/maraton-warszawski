@@ -306,6 +306,7 @@
             <h2 class="text-sm font-semibold text-[var(--foreground)]">Lista w filtrze <span id="tableCount" class="text-xs font-normal text-[var(--muted-foreground)] tabular-nums"></span></h2>
             <select id="tableSort" class="px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] text-xs">
               <option value="pos">Sortuj: Miejsce</option>
+              <option value="evenAsc">Sortuj: Najbardziej równe tempo</option>
               <option value="fadeDesc">Sortuj: Największa ściana</option>
               <option value="fadeAsc">Sortuj: Najlepszy finisz / NS</option>
               <option value="name">Sortuj: Nazwisko A–Z</option>
@@ -319,7 +320,7 @@
                   <th class="py-1.5 px-2 font-medium">Msc</th>
                   <th class="py-1.5 px-2 font-medium">Zawodnik</th>
                   <th class="py-1.5 px-2 font-medium text-right">Netto</th>
-                  <th class="py-1.5 px-2 font-medium text-right" title="Średnie tempo 30–40 km względem 0–20 km">30–40 km</th>
+                  <th id="tableMetricHead" class="py-1.5 px-2 font-medium text-right" title="Średnie tempo 30–40 km względem 0–20 km">30–40 km</th>
                 </tr>
               </thead>
               <tbody id="runnerTableBody" class="divide-y divide-[var(--card-border)]"></tbody>
@@ -423,6 +424,7 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
     let rel = null;
     let driftMin = null;
     let fade30_40 = null;
+    let paceCv = null;
     let worstStepSeg = -1;
     let halfDiffSec = null; // 2nd half - 1st half (negative = negative split)
 
@@ -458,6 +460,12 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
       }
       const p30_40 = (pts[8] - pts[6]) / 10.0;
       fade30_40 = (p30_40 / basePace - 1.0) * 100.0;
+      let varW = 0;
+      for (let k = 0; k < 9; k++) {
+        const diff = paces[k] - avgPace;
+        varW += SEG_DISTS[k] * diff * diff;
+      }
+      paceCv = (Math.sqrt(varW / 42.195) / avgPace) * 100.0;
       const s21 = splits[4];
       if (s21 > 0 && s21 < chip) {
         halfDiffSec = (chip - s21) - s21;
@@ -467,7 +475,7 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
     const obj = {
       pos, bib, name, city, team, country, yob, cat, gender, chip,
       splits, pts: valid ? pts : null,
-      valid, paces, rel, driftMin, fade30_40, worstStepSeg, halfDiffSec,
+      valid, paces, rel, driftMin, fade30_40, paceCv, worstStepSeg, halfDiffSec,
       searchKey: foldPolish(`${name} ${bib} ${city} ${team} ${country}`),
       groupKey: foldPolish(`${city} ${team} ${country}`),
       ageGroup: cat ? cat.slice(1) : "",
@@ -598,6 +606,7 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
       const halfTxt = u.halfDiffSec != null
         ? `${u.halfDiffSec <= 0 ? "-" : "+"}${Math.floor(Math.abs(u.halfDiffSec)/60)}:${String(Math.abs(u.halfDiffSec)%60).padStart(2,"0")}`
         : "—";
+      const cvTxt = u.paceCv != null ? `±${u.paceCv.toFixed(2)}%` : "—";
 
       // Mini segment table
       let segGrid = "";
@@ -630,7 +639,7 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
           </div>
           <button data-unpin="${u.pos}" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-1 cursor-pointer text-sm leading-none" title="Usuń wyróżnienie">✕</button>
         </div>
-        <div class="grid grid-cols-3 gap-2 tabular-nums">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 tabular-nums">
           <div class="bg-[var(--card)] rounded px-2 py-1">
             <div class="text-[var(--muted-foreground)]">Netto</div>
             <div class="font-semibold">${fmtTime(u.chip)}</div>
@@ -642,6 +651,10 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
           <div class="bg-[var(--card)] rounded px-2 py-1">
             <div class="text-[var(--muted-foreground)]">2. vs 1. poł.</div>
             <div class="font-semibold">${halfTxt}</div>
+          </div>
+          <div class="bg-[var(--card)] rounded px-2 py-1" title="Ważony współczynnik zmienności tempa na wszystkich odcinkach (im mniej, tym równiejszy bieg)">
+            <div class="text-[var(--muted-foreground)]">Równość (CV)</div>
+            <div class="font-semibold">${cvTxt}</div>
           </div>
         </div>
         ${segGrid}
@@ -1416,7 +1429,9 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
   let sortedForTable = [];
   function sortAndRenderTable() {
     sortedForTable = filteredRunners.slice();
-    if (state.sortBy === "fadeDesc") {
+    if (state.sortBy === "evenAsc") {
+      sortedForTable.sort((a, b) => (a.paceCv ?? 9999) - (b.paceCv ?? 9999));
+    } else if (state.sortBy === "fadeDesc") {
       sortedForTable.sort((a, b) => (b.fade30_40 ?? -999) - (a.fade30_40 ?? -999));
     } else if (state.sortBy === "fadeAsc") {
       sortedForTable.sort((a, b) => (a.fade30_40 ?? 999) - (b.fade30_40 ?? 999));
@@ -1424,6 +1439,16 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
       sortedForTable.sort((a, b) => a.name.localeCompare(b.name, "pl"));
     } else {
       sortedForTable.sort((a, b) => a.pos - b.pos);
+    }
+    const metricHead = document.getElementById("tableMetricHead");
+    if (metricHead) {
+      if (state.sortBy === "evenAsc") {
+        metricHead.textContent = "Równość";
+        metricHead.title = "Ważony współczynnik zmienności tempa (CV%) na całym dystansie — im niżej, tym bardziej równe tempo";
+      } else {
+        metricHead.textContent = "30–40 km";
+        metricHead.title = "Średnie tempo 30–40 km względem 0–20 km";
+      }
     }
     renderTable();
   }
@@ -1448,10 +1473,17 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
       const tr = document.createElement("tr");
       tr.className = "hover:bg-[var(--secondary)] cursor-pointer transition";
       if (pColor) tr.style.boxShadow = `inset 3px 0 0 ${pColor}`;
-      const fadeStr = u.fade30_40 != null ? `${u.fade30_40 >= 0 ? "+" : ""}${u.fade30_40.toFixed(1)}%` : "—";
-      const fadeCls = u.fade30_40 != null
-        ? (u.fade30_40 > 15 ? "text-[var(--error)] font-medium" : (u.fade30_40 <= 0 ? "text-[var(--success)] font-medium" : "text-[var(--muted-foreground)]"))
-        : "text-[var(--muted-foreground)]";
+      let metricStr = "—";
+      let metricCls = "text-[var(--muted-foreground)]";
+      if (state.sortBy === "evenAsc") {
+        if (u.paceCv != null) {
+          metricStr = `±${u.paceCv.toFixed(2)}%`;
+          metricCls = u.paceCv <= 2.0 ? "text-[var(--success)] font-medium" : (u.paceCv > 10 ? "text-[var(--error)] font-medium" : "text-[var(--muted-foreground)]");
+        }
+      } else if (u.fade30_40 != null) {
+        metricStr = `${u.fade30_40 >= 0 ? "+" : ""}${u.fade30_40.toFixed(1)}%`;
+        metricCls = u.fade30_40 > 15 ? "text-[var(--error)] font-medium" : (u.fade30_40 <= 0 ? "text-[var(--success)] font-medium" : "text-[var(--muted-foreground)]");
+      }
       tr.innerHTML = `
         <td class="py-1.5 px-2 tabular-nums text-[var(--muted-foreground)]">${u.pos}</td>
         <td class="py-1.5 px-2 max-w-[165px]">
@@ -1459,7 +1491,7 @@ const RAW_DATA = {"ci":["","Chastre","Warszawa","Glasgow","Jędrzejów","Riga","
           <div class="text-[var(--muted-foreground)] truncate">${u.cat}${u.city ? " · " + u.city : ""}</div>
         </td>
         <td class="py-1.5 px-2 text-right tabular-nums font-medium">${fmtTime(u.chip)}</td>
-        <td class="py-1.5 px-2 text-right tabular-nums ${fadeCls}">${fadeStr}</td>
+        <td class="py-1.5 px-2 text-right tabular-nums ${metricCls}">${metricStr}</td>
       `;
       tr.onclick = () => togglePin(u.pos);
       elTableBody.appendChild(tr);
